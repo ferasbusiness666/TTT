@@ -286,3 +286,28 @@ At Fero's request, Ije Ezedani is no longer listed as a co-founder.
 
 ## Search result name and icon (2026-11-27)
 Google listed the site as "Cloudflare" with a generic globe icon. On a shared `pages.dev` address Google falls back to the domain owner's name unless the site states its own, and it only shows icons that are a multiple of 48px square (ours were 32px and the `.ico`). Added a `WebSite` JSON-LD block (`name: Tadele Teen Talks`), `og:site_name`, and a 192×192 icon (`images/icon-192.png`, scaled from `icon-512.png`). Google updates these on its own schedule, usually within days to a few weeks after recrawling the homepage.
+
+## Real posts in the HTML itself, so Google can index them (2026-12-03)
+**Why Google wasn't indexing:** Fero's other `pages.dev` site got indexed in days; TTT didn't.
+- Every article URL served the same HTML, the demo essay "The Price of Being Black in Suburbia", under a different `<title>`. The real story only appeared once JavaScript ran.
+- The homepage's links in the HTML all pointed at demo posts (`?post=art`, `?post=ai`…).
+- So Google saw nineteen copies of one fake article and nothing to follow to the real ones.
+
+**The fix: `functions/_middleware.js` fills the pages in at the edge, before the HTML is sent.**
+- **Articles get the real content:**
+  - title, deck, byline, date and read time, cover photo or YouTube embed, body, author box and "More from TTT";
+  - the share and search tags it already wrote.
+- **The body is cleaned on the server** by `functions/_lib/sanitize.js`. It uses the same allow-list as `assets/ttt-sanitize.js`. Because Cloudflare's parser doesn't decode `&#…;`, links and images use strict allow-lists. It was tested against script tags, `on…` handlers, `javascript:` links (plain, entity-encoded and with leading spaces), outside images, iframes, SVG/MathML, forms and style blocks.
+- **The homepage's four sections are drawn by the same functions the browser uses.** `assets/ttt-posts.js` now also works as a module the edge imports, and the section rules live there as `P.home`. Browser and server can't disagree.
+- **Unknown slugs:** HTTP 404 plus `noindex`, nothing else. This includes the old demo slugs and drafts, because staff open drafts through the same URL and only their browser session can see a draft.
+- **The partial-sections switch is on.** Sections show however many real posts exist; the video rail is hidden with no videos.
+- **If the database fails or takes more than 1.5s,** the page goes out exactly as before.
+
+**Tested on a local Cloudflare server against a fake database:**
+- the homepage, normal and dangerous articles;
+- unknown, demo and draft slugs;
+- database errors and timeouts;
+- every other page;
+- a real browser with and without JavaScript.
+
+**Backup first:** all 19 posts were exported (JSON + CSV) and sent to Fero before deploying. This change only reads from the database.

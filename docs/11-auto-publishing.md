@@ -1,10 +1,14 @@
 # Auto-Publishing — how a new post reaches the site by itself
 
-**Status: partly built.** Sections 4 (YouTube thumbnails) and 5 (partial
-layouts) are implemented and tested. **The switch is off** — `index.html` has
-`ALLOW_PARTIAL_SECTIONS = false`, so the live site shows the demo cards and
-behaves exactly as before. Flipping that one word is the point of no return
-and needs Fero's go-ahead, after real posts exist.
+**Status: built, and the switch is ON (2026-12-03, Fero's go-ahead: "fix
+both").** The switch moved: it is now `P.home.PARTIAL` in `assets/ttt-posts.js`
+(it was `ALLOW_PARTIAL_SECTIONS` in `index.html`), shared by the browser and
+the edge renderer in `functions/_middleware.js`. Every homepage section shows
+however many real posts exist and hides itself, heading included, below its
+minimum. With 19 articles and no videos, that means the VIDEOS & BLOGS rail
+is hidden until there are at least two video posts. The demo cards are still
+in `index.html` as the fallback when the database can't be reached, but no
+reader or crawler sees them otherwise.
 
 **A bug worth remembering (found by Fero, fixed 2026-09-05).** The switch did
 not actually gate the trending grid. `bentoPlan` trimmed the slot array to

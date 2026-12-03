@@ -1,27 +1,51 @@
 /* =====================================================================
-   PER-POST SHARE METADATA  (functions/_middleware.js)
+   EDGE RENDERING  (functions/_middleware.js)
    =====================================================================
-   article.html sets its title, description and og:* tags from the post
-   once JavaScript runs. Google renders JavaScript, so search results are
-   fine. Social crawlers do not — Discord, WhatsApp, iMessage, Slack,
-   Facebook and X all read the raw HTML — so a shared link previewed with
-   the site-level title, the generic description and the default cover,
-   no matter which story it pointed at.
+   The pages are static files that fill themselves in with JavaScript.
+   Readers never notice, but anything that reads the HTML as it arrives
+   did: every article URL served the same demo essay ("The Price of Being
+   Black in Suburbia") under a different <title>, and the homepage's
+   links all pointed at demo posts. Google saw nineteen copies of one fake
+   article and declined to index them; Discord, WhatsApp and the like
+   previewed every shared link with the site-wide blurb.
 
-   This rewrites those tags at the edge, before the HTML leaves Cloudflare,
-   so a shared link shows the actual story.
+   So before the HTML leaves Cloudflare, this fills it in:
+     - /article?post=<slug>  the real title, deck, byline, cover or video,
+                             body (cleaned by _lib/sanitize.js, the same
+                             allow-list as assets/ttt-sanitize.js), author
+                             box, "More from TTT" cards, and the share/
+                             search tags in <head>.
+     - /                     the four card sections, drawn by the same
+                             functions the browser uses (assets/ttt-posts.js,
+                             P.home), so the two can't drift apart.
+   The browser scripts still run afterwards and produce the same result;
+   if the edge couldn't reach the database they are what fills the page,
+   exactly as before.
+
+   An unknown slug gets HTTP 404 and noindex, and nothing else: signed-in
+   staff open drafts through this same URL (the admin desk's view button),
+   and only the browser, with their session, can see a draft. The page's
+   own script then shows the draft, or "story not found".
 
    SAFETY, because this sits in front of every request on the site:
-     - anything that is not an article URL with a ?post= returns
-       immediately, untouched. The homepage, the archive and the staff
-       screens never reach the rest of this file.
-     - every step after that is wrapped so any failure — Supabase down, a
-       slow response, malformed data — falls back to the original page.
-       The worst case is the behaviour we had before this file existed.
+     - anything that is not the homepage or an article URL with ?post=
+       returns immediately, untouched;
+     - every step after that is wrapped so any failure -- database down,
+       a slow reply, odd data -- falls back to the original page. The
+       worst case is the page as it was before this file existed.
    ===================================================================== */
 
+import P from "../assets/ttt-posts.js";
+import { sanitizeHtml } from "./_lib/sanitize.js";
+
+const SITE = "https://tadeleteentalk.pages.dev";
 const ARTICLE_PATHS = ["/article", "/article.html"];
-const LOOKUP_TIMEOUT_MS = 1500;   // a share preview is not worth a slow page
+const HOME_PATHS = ["/", "/index.html"];
+const LOOKUP_TIMEOUT_MS = 1500;   // a slow database is not worth a slow page
+
+const ARTICLE_COLUMNS =
+  "title,excerpt,body,cover_image_url,video_url,post_type,published_at,created_at," +
+  "author_name,category:categories(name),author:profiles(full_name)";
 
 export async function onRequest(context) {
   const { request, next, env } = context;
@@ -32,70 +56,214 @@ export async function onRequest(context) {
   } catch (e) {
     return next();
   }
+  if (request.method !== "GET") return next();
 
-  // Fast path out for everything that isn't a single article view.
-  if (ARTICLE_PATHS.indexOf(url.pathname) === -1) return next();
-  const slug = url.searchParams.get("post");
-  if (!slug) return next();
+  // Fast path out for everything that isn't a page we fill in.
+  const isHome = HOME_PATHS.indexOf(url.pathname) !== -1;
+  const isArticle = ARTICLE_PATHS.indexOf(url.pathname) !== -1;
+  if (!isHome && !isArticle) return next();
+  const slug = isArticle ? url.searchParams.get("post") : null;
+  if (isArticle && !slug) return next();
 
   const response = await next();
 
   try {
     const type = response.headers.get("content-type") || "";
-    if (!type.includes("text/html")) return response;
+    if (response.status !== 200 || !type.includes("text/html")) return response;
     if (!env || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return response;
 
-    const post = await fetchPost(env, slug);
-    if (!post) return response;
-
-    // Pages 308-redirects /article.html to /article, so the extensionless
-    // form is the one that actually serves the page. A canonical pointing
-    // at a redirect is the wrong URL to nominate.
-    const canonical = url.origin + "/article?post=" + encodeURIComponent(slug);
-    const image = post.cover_image_url || url.origin + "/images/og-cover.png";
-    const description = post.excerpt || "A story from Tadele Teen Talks.";
-    const title = post.title + " — Tadele Teen Talks";
-
-    // Quotes are escaped by setAttribute; &, < and > are escaped by attr()
-    // below, because setAttribute passes those through raw. The <title> uses
-    // setInnerContent, which treats its argument as text and escapes it.
-    let rewriter = new HTMLRewriter()
-      .on("title", { element(el) { el.setInnerContent(title); } })
-      .on('meta[name="description"]',        { element(el) { el.setAttribute("content", attr(description)); } })
-      .on('meta[property="og:title"]',       { element(el) { el.setAttribute("content", attr(post.title)); } })
-      .on('meta[property="og:description"]', { element(el) { el.setAttribute("content", attr(description)); } })
-      .on('meta[property="og:image"]',       { element(el) { el.setAttribute("content", image); } })
-      .on('meta[property="og:type"]',        { element(el) { el.setAttribute("content", "article"); } })
-      .on('meta[name="twitter:card"]',       { element(el) { el.setAttribute("content", "summary_large_image"); } })
-      // og:url and canonical don't exist in the static HTML, so add them.
-      .on("head", {
-        element(el) {
-          el.append(
-            '<meta property="og:url" content="' + escapeAttr(canonical) + '" />' +
-            '<link rel="canonical" href="' + escapeAttr(canonical) + '" />',
-            { html: true }
-          );
-        }
-      });
-
-    return rewriter.transform(response);
+    return isHome
+      ? await renderHome(env, response)
+      : await renderArticle(env, slug, response);
   } catch (e) {
-    // Never let a preview problem cost someone the article.
+    // Never let a rendering problem cost someone the page.
     return response;
   }
 }
 
-/* Only published posts, and only the few columns a preview needs. Uses the
- * public key and the same RLS the browser is subject to — this runs at the
- * edge, but it is not privileged. */
-async function fetchPost(env, slug) {
-  const endpoint =
-    env.SUPABASE_URL.replace(/\/+$/, "") +
-    "/rest/v1/posts?select=title,excerpt,cover_image_url&status=eq.published&limit=1&slug=eq." +
-    encodeURIComponent(slug);
+/* ---- homepage ------------------------------------------------------ */
 
+async function renderHome(env, response) {
+  const H = P.home;
+  const keys = Object.keys(H.build);
+  const results = await Promise.all(keys.map(function (k) {
+    return query(env, cardParams(H.queries[k]));
+  }));
+
+  let rewriter = new HTMLRewriter();
+  let changed = false;
+
+  keys.forEach(function (k, i) {
+    if (!results[i].ok) return;                 // leave that section as authored
+    const plan = H.build[k](results[i].rows);
+    if (!plan) return;
+    changed = true;
+
+    if (plan.hide) {
+      // Too few posts for this section: drop it and its heading.
+      rewriter = rewriter
+        .on(H.selectors[k], { element(el) { el.remove(); } })
+        .on('[data-label-for="' + k + '"]', { element(el) { el.remove(); } });
+      return;
+    }
+    rewriter = rewriter.on(H.selectors[k], {
+      element(el) {
+        el.setInnerContent(plan.html, { html: true });
+        if (plan.packed) el.setAttribute("class", (el.getAttribute("class") || "") + " is-partial");
+      }
+    });
+  });
+
+  return changed ? rewriter.transform(response) : response;
+}
+
+/* ---- article ------------------------------------------------------- */
+
+async function renderArticle(env, slug, response) {
+  const found = await Promise.all([
+    query(env, "select=" + encodeURIComponent(ARTICLE_COLUMNS) +
+               "&status=eq.published&limit=1&slug=eq." + encodeURIComponent(slug)),
+    query(env, cardParams({ limit: 4 }))
+  ]);
+  const lookup = found[0], latest = found[1];
+
+  if (!lookup.ok) return response;              // couldn't ask: leave the page alone
+
+  const post = lookup.rows[0];
+  if (!post || !post.title) return notFound(response);
+
+  // Pages 308-redirects /article.html to /article, so the extensionless
+  // form is the one that actually serves the page.
+  const canonical = SITE + "/article?post=" + encodeURIComponent(slug);
+  const shareImage = post.cover_image_url || SITE + "/images/og-cover.png";
+  const description = post.excerpt || "A story from Tadele Teen Talks.";
+  const author = P.author(post);
+  const category = (post.category && post.category.name) || null;
+  const body = await sanitizeHtml(post.body);
+  const ytId = youtubeId(post.video_url);
+
+  // "More from TTT": the newest stories other than this one (needs three).
+  let more = null;
+  if (latest.ok) {
+    const others = latest.rows.filter(function (x) { return x.slug !== slug; }).slice(0, 3);
+    more = P.planSection(others, [0, 1, 2], function (x) { return P.acard(x, false); });
+  }
+
+  let rewriter = new HTMLRewriter()
+    // ---- <head>: what search results and link previews show
+    // Quotes are escaped by setAttribute; &, < and > by attr() below.
+    // setInnerContent treats its argument as text and escapes it.
+    .on("title", { element(el) { el.setInnerContent(post.title + " — Tadele Teen Talks"); } })
+    .on('meta[name="description"]',        { element(el) { el.setAttribute("content", attr(description)); } })
+    .on('meta[property="og:title"]',       { element(el) { el.setAttribute("content", attr(post.title)); } })
+    .on('meta[property="og:description"]', { element(el) { el.setAttribute("content", attr(description)); } })
+    .on('meta[property="og:image"]',       { element(el) { el.setAttribute("content", attr(shareImage)); } })
+    .on('meta[property="og:type"]',        { element(el) { el.setAttribute("content", "article"); } })
+    .on('meta[name="twitter:card"]',       { element(el) { el.setAttribute("content", "summary_large_image"); } })
+    .on("head", {
+      element(el) {
+        // og:url and canonical don't exist in the static HTML, so add them.
+        el.append(
+          '<meta property="og:url" content="' + escapeAttr(canonical) + '" />' +
+          '<link rel="canonical" href="' + escapeAttr(canonical) + '" />',
+          { html: true }
+        );
+      }
+    })
+
+    // ---- the story itself (mirrors the script in article.html)
+    .on(".article-cat", {
+      element(el) {
+        el.setInnerContent("★ " + String(category || post.post_type || "article").toUpperCase());
+      }
+    })
+    .on(".article-head h1", { element(el) { el.setInnerContent(post.title); } })
+    .on(".article-head .deck", {
+      element(el) {
+        if (post.excerpt) el.setInnerContent(post.excerpt);
+        else el.remove();
+      }
+    })
+    .on(".byline-row .av", { element(el) { el.setInnerContent(initials(author)); } })
+    .on(".byline-row .who .n", { element(el) { el.setInnerContent(author); } })
+    .on(".byline-row .who .m", {
+      element(el) {
+        el.setInnerContent(fmtDate(post.published_at || post.created_at) + " · " + readTime(post.body));
+      }
+    })
+    .on(".prose", { element(el) { el.setInnerContent(body, { html: true }); } })
+    // No tag or author-bio fields exist yet: drop the sample's versions.
+    .on(".article-tags", { element(el) { el.remove(); } })
+    .on(".author-box .av", { element(el) { el.setInnerContent(initials(author)); } })
+    .on(".author-box .n", { element(el) { el.setInnerContent(author); } })
+    .on(".author-box .r", { element(el) { el.remove(); } })
+    .on(".author-box .b", { element(el) { el.remove(); } });
+
+  // Cover: the video leads a video post; otherwise the photo; otherwise
+  // no cover block at all (a placeholder on a real story reads as a bug).
+  if (ytId || post.cover_image_url) {
+    rewriter = rewriter
+      .on(".article-cover .media", {
+        element(el) {
+          if (ytId) {
+            el.setAttribute("class", "media r-16-9");
+            el.setInnerContent(
+              '<iframe src="https://www.youtube-nocookie.com/embed/' + ytId + '"' +
+              ' title="' + escapeAttr(post.title || "Video") + '"' +
+              ' allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"' +
+              ' allowfullscreen loading="lazy"></iframe>',
+              { html: true }
+            );
+          } else {
+            el.setAttribute("class", "media is-natural");
+            el.setInnerContent(
+              '<img src="' + escapeAttr(P.cdn(post.cover_image_url, 1600)) + '" alt="' + escapeAttr(post.title || "") + '">',
+              { html: true }
+            );
+          }
+        }
+      })
+      .on(".article-cover .cap", { element(el) { el.remove(); } });   // no caption field yet
+  } else {
+    rewriter = rewriter.on(".article-cover", { element(el) { el.remove(); } });
+  }
+
+  if (more && more.html) {
+    rewriter = rewriter.on("section.articles", { element(el) { el.setInnerContent(more.html, { html: true }); } });
+  }
+
+  return rewriter.transform(response);
+}
+
+/* Unknown (or draft) slug: tell search engines plainly, change nothing
+ * else -- the page's own script shows "not found", or the draft to staff. */
+function notFound(response) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Robots-Tag", "noindex");
+  const page = new Response(response.body, { status: 404, statusText: "Not Found", headers: headers });
+  return new HTMLRewriter()
+    .on("head", { element(el) { el.append('<meta name="robots" content="noindex" />', { html: true }); } })
+    .transform(page);
+}
+
+/* ---- database ------------------------------------------------------ */
+
+/* The same query fetchPosts() in assets/ttt-posts.js makes. */
+function cardParams(opts) {
+  opts = opts || {};
+  let q = "select=" + encodeURIComponent(P.CARD_COLUMNS.replace(/\s+/g, "")) + "&status=eq.published";
+  if (opts.type) q += "&post_type=eq." + encodeURIComponent(opts.type);
+  if (opts.withCover) q += "&cover_image_url=not.is.null";
+  return q + "&order=published_at.desc.nullslast&limit=" + (opts.limit || 12);
+}
+
+/* Published rows only, through the public key and the same RLS the
+ * browser has -- this runs at the edge, but it is not privileged.
+ * Resolves { ok, rows }; never throws. */
+async function query(env, params) {
+  const endpoint = env.SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/posts?" + params;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
+  const timer = setTimeout(function () { controller.abort(); }, LOOKUP_TIMEOUT_MS);
   try {
     const res = await fetch(endpoint, {
       headers: {
@@ -105,22 +273,51 @@ async function fetchPost(env, slug) {
       },
       signal: controller.signal
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { ok: false, rows: [] };
     const rows = await res.json();
-    return Array.isArray(rows) && rows.length && rows[0].title ? rows[0] : null;
+    return Array.isArray(rows) ? { ok: true, rows: rows } : { ok: false, rows: [] };
   } catch (e) {
-    return null;
+    return { ok: false, rows: [] };
   } finally {
     clearTimeout(timer);
   }
 }
 
+/* ---- small helpers (the same as article.html's) -------------------- */
+
+function initials(name) {
+  if (!name) return "TTT";
+  const base = name.indexOf("@") > -1 ? name.split("@")[0] : name;
+  const parts = base.replace(/[^A-Za-z]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return "TTT";
+}
+
+function fmtDate(s) {
+  if (!s) return "";
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function readTime(html) {
+  const words = String(html || "").replace(/<[^>]*>/g, " ").trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200)) + " min read";
+}
+
+/* Only an 11-character YouTube id from a YouTube URL -- anything else
+ * yields null, so a stray link can't put a random iframe on the page. */
+function youtubeId(url) {
+  if (!url) return null;
+  const m = String(url).match(
+    /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+  );
+  return m ? m[1] : null;
+}
+
 /* setAttribute escapes double quotes but passes &, < and > through raw --
- * checked against the live response, where an excerpt containing "&" and
- * "<" came back unescaped. A bare & is a parsing hazard the moment a post's
- * text contains something like "&amp" or "&copy", so escape those three
- * here and leave the quotes to setAttribute (which would otherwise
- * double-escape them). */
+ * checked against the live response. Escape those three here and leave
+ * the quotes to setAttribute (which would otherwise double-escape them). */
 function attr(s) {
   return String(s == null ? "" : s)
     .replace(/&/g, "&amp;")

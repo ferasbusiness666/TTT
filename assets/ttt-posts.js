@@ -188,10 +188,14 @@
    * Public pages only ever show PUBLISHED posts. This is filtered here
    * as well as by RLS, because a signed-in staff member's session can
    * legitimately read drafts — they just shouldn't surface on the site. */
+  // The columns every card needs. Shared with the edge (functions/
+  // _middleware.js), which asks the database for exactly the same thing.
+  var CARD_COLUMNS = "id, title, slug, excerpt, cover_image_url, video_url, post_type, published_at, created_at, author_name, category:categories(name), author:profiles(full_name)";
+
   function fetchPosts(client, opts) {
     opts = opts || {};
     var q = client.from("posts")
-      .select("id, title, slug, excerpt, cover_image_url, video_url, post_type, published_at, created_at, author_name, category:categories(name), author:profiles(full_name)")
+      .select(CARD_COLUMNS)
       .eq("status", "published");
     if (opts.type) q = q.eq("post_type", opts.type);
     /* The gallery wall is a wall of pictures — a post with no cover would
@@ -216,22 +220,135 @@
    * Whether the section is "short" is the caller's business, not this
    * function's -- the trending grid hands over a trimmed slot list, so by
    * the time it arrives here the arrays are the same length either way. */
-  function fillSection(container, posts, slots, renderFn, opts) {
+  /* What a section should become, as data: null = leave it as it is,
+   * { hide: true } = hide it, { html } = its new cards. Split out of
+   * fillSection so the edge can make exactly the same decision and send
+   * the finished cards in the page itself (see functions/_middleware.js). */
+  function planSection(posts, slots, renderFn, opts) {
     opts = opts || {};
-    if (!container || !posts) return false;
+    if (!posts) return null;
 
     if (!opts.partial) {
       // Pre-launch rule: all or nothing, otherwise leave the demo markup.
-      if (posts.length < slots.length) return false;
+      if (posts.length < slots.length) return null;
     } else if (posts.length < (opts.min || 1)) {
-      hideSection(container);
-      return false;
+      return { hide: true };
     }
 
     var use = slots.slice(0, posts.length);
-    container.innerHTML = use.map(function (slot, i) { return renderFn(posts[i], slot); }).join("");
+    return { html: use.map(function (slot, i) { return renderFn(posts[i], slot); }).join("") };
+  }
+
+  function applySection(container, plan) {
+    if (!container || !plan) return false;
+    if (plan.hide) { hideSection(container); return false; }
+    container.innerHTML = plan.html;
+    if (plan.packed !== undefined) container.classList.toggle("is-partial", plan.packed);
     return true;
   }
+
+  function fillSection(container, posts, slots, renderFn, opts) {
+    if (!container) return false;
+    return applySection(container, planSection(posts, slots, renderFn, opts));
+  }
+
+  /* ---- homepage --------------------------------------------------- *
+   * The four card sections, defined once for both the browser
+   * (index.html) and the edge (functions/_middleware.js), so the cards in
+   * the page Google downloads are the cards a reader ends up seeing.
+   *
+   * PARTIAL is the switch from docs/11-auto-publishing.md: true means each
+   * section shows however many real posts exist and hides itself below
+   * its minimum, rather than keeping the demo cards until it is full.
+   * Turned on 2026-12-03 -- 19 real posts, and the demo cards were the
+   * only links to stories in the HTML search engines read first. */
+  var BENTO_SLOTS = [
+    { cls: "c-peach k-opinionvideo" },
+    { cls: "c-pink k-featured", featured: true },
+    { cls: "c-mint k-artwork" },
+    { cls: "c-blue k-review" },
+    { cls: "c-yellow k-photography" },
+    { cls: "c-peach k-newsvideo" },
+    { cls: "c-lavender k-opinionart" }
+  ];
+  var RAIL_COLORS = ["c-peach", "c-blue", "c-mint", "c-yellow", "c-lavender"];
+  var GALLERY_SLOTS = [
+    { ar: "3/4", color: "var(--card-pink)",     label: "portrait" },
+    { ar: "1/1", color: "var(--card-blue)",     label: "square" },
+    { ar: "4/5", color: "var(--card-yellow)",   label: "4:5" },
+    { ar: "4/3", color: "var(--card-mint)",     label: "landscape" },
+    { ar: "1/1", color: "var(--card-lavender)", label: "square" },
+    { ar: "3/4", color: "var(--card-peach)",    label: "portrait" },
+    { ar: "4/3", color: "var(--card-blue)",     label: "landscape" },
+    { ar: "1/1", color: "var(--card-pink)",     label: "square" }
+  ];
+
+  /* The slot array above is in DOM order, which is NOT importance order:
+   * .k-featured is the big card (2 columns x 2 rows) but it sits at index
+   * 1. This maps post rank -> slot index: newest to the featured slot,
+   * then the rest across the small cards in date order. */
+  var BENTO_BY_IMPORTANCE = [1, 0, 2, 3, 4, 5, 6];
+
+  /* Which post goes in which slot, at any number of posts. A full grid
+   * keeps the authored DOM order; a short one picks slots in importance
+   * order so the newest post always gets the biggest card. With partial
+   * rendering off, a short grid hands back the FULL slot list so the
+   * all-or-nothing guard can see it is short and leave the demo cards. */
+  function bentoPlan(posts, allowPartial) {
+    var n = Math.min(posts.length, BENTO_SLOTS.length);
+
+    if (n === BENTO_SLOTS.length) {
+      var ordered = [];
+      BENTO_BY_IMPORTANCE.forEach(function (slotIndex, rank) { ordered[slotIndex] = posts[rank]; });
+      return { posts: ordered, slots: BENTO_SLOTS, partial: false };
+    }
+    if (!allowPartial) return { posts: posts, slots: BENTO_SLOTS, partial: false };
+
+    var slots = [], rows = [];
+    for (var rank = 0; rank < n; rank++) {
+      slots.push(BENTO_SLOTS[BENTO_BY_IMPORTANCE[rank]]);   // featured first
+      rows.push(posts[rank]);
+    }
+    return { posts: rows, slots: slots, partial: true };
+  }
+
+  var HOME = { PARTIAL: true };
+
+  // What each section asks the database for (fetchPosts options).
+  HOME.queries = {
+    bento:    { limit: BENTO_SLOTS.length },            // newest of any type
+    rail:     { type: "video", limit: RAIL_COLORS.length },
+    articles: { type: "article", limit: 6 },
+    gallery:  { withCover: true, limit: GALLERY_SLOTS.length }
+  };
+
+  // Where each section lives in index.html.
+  HOME.selectors = {
+    bento: "main.bento", rail: ".rail", articles: "section.articles", gallery: "section.gallery"
+  };
+
+  // posts -> section plan (see planSection).
+  HOME.build = {
+    bento: function (posts) {
+      var plan = bentoPlan(posts, HOME.PARTIAL);
+      var out = planSection(plan.posts, plan.slots, bentoCard, { partial: HOME.PARTIAL, min: 1 });
+      // Only pack the grid when it is genuinely short; a full grid keeps
+      // the authored positions and renders exactly as designed.
+      if (out && !out.hide && HOME.PARTIAL) out.packed = plan.partial;
+      return out;
+    },
+    rail: function (posts) {
+      return planSection(posts, RAIL_COLORS, function (p, color) { return vcard(p, color); },
+                         { partial: HOME.PARTIAL, min: 2 });     // a rail of one isn't a rail
+    },
+    articles: function (posts) {
+      return planSection(posts, [0, 1, 2, 3, 4, 5], function (p, i) { return acard(p, i === 0); },
+                         { partial: HOME.PARTIAL, min: 1 });     // the wide lead card stands alone fine
+    },
+    gallery: function (posts) {
+      return planSection(posts, GALLERY_SLOTS, gitem, { partial: HOME.PARTIAL, min: 3 });   // a wall needs a wall
+    }
+  };
 
   /* Hide a section and the section-label that introduces it -- a heading over
    * an empty band reads as something broken rather than something absent. */
@@ -312,10 +429,19 @@
     });
   }
 
-  window.tttPosts = {
+  var api = {
     esc: esc, link: link, cdn: cdn, author: author, label: label, date: date, media: media,
     bentoCard: bentoCard, vcard: vcard, acard: acard, gitem: gitem, archiveCard: archiveCard,
-    cardImage: cardImage, youtubeThumb: youtubeThumb, fetchPosts: fetchPosts, fillSection: fillSection, hideSection: hideSection, hasPublished: hasPublished,
-    wireNewsletter: wireNewsletter
+    cardImage: cardImage, youtubeThumb: youtubeThumb, fetchPosts: fetchPosts,
+    planSection: planSection, applySection: applySection, fillSection: fillSection, hideSection: hideSection,
+    hasPublished: hasPublished, wireNewsletter: wireNewsletter,
+    CARD_COLUMNS: CARD_COLUMNS, home: HOME
   };
+
+  /* In the browser this is a global. The edge middleware also imports this
+   * file (Cloudflare bundles it), so the server draws the very same cards;
+   * there it is a module export, and nothing here touches window or
+   * document until a browser-only function is actually called. */
+  if (typeof module === "object" && module && module.exports) module.exports = api;
+  else window.tttPosts = api;
 })();

@@ -897,7 +897,7 @@ button { font: inherit; }
   </header>
 
   <!-- =================== TRENDING NOW · BENTO =================== -->
-  <div class="section-label first">
+  <div class="section-label first" data-label-for="bento">
     <span class="stars star">★ ★ ★</span>
     <span class="title">TRENDING NOW</span>
     <span class="rule"></span>
@@ -962,7 +962,7 @@ button { font: inherit; }
   </main>
 
   <!-- =================== SECTION 1 · VIDEOS & BLOGS =================== -->
-  <div class="section-label">
+  <div class="section-label" data-label-for="rail">
     <span class="stars star">★ ★</span>
     <span class="title">VIDEOS &amp; BLOGS</span>
     <span class="rule"></span>
@@ -1012,7 +1012,7 @@ button { font: inherit; }
   </div>
 
   <!-- =================== SECTION 2 · LATEST ARTICLES =================== -->
-  <div class="section-label">
+  <div class="section-label" data-label-for="articles">
     <span class="stars star">★ ★ ★</span>
     <span class="title">LATEST ARTICLES</span>
     <span class="rule"></span>
@@ -1080,7 +1080,7 @@ button { font: inherit; }
   </section>
 
   <!-- =================== SECTION 3 · ART & PHOTOGRAPHY =================== -->
-  <div class="section-label">
+  <div class="section-label" data-label-for="gallery">
     <span class="stars star">★ ★</span>
     <span class="title">ART &amp; PHOTOGRAPHY</span>
     <span class="rule"></span>
@@ -1247,128 +1247,28 @@ button { font: inherit; }
   <script>
     /* Fill the four card sections from real published posts.
      *
-     * Each section only takes over once there are enough posts to fill all
-     * of its slots (see fillSection in ttt-posts.js) — until then the demo
-     * cards written into the HTML above stay exactly as they are, so the
-     * live site never looks half-empty. The slot classes below are the
-     * ones the design uses; they drive the grid layout and colours, so
-     * they stay fixed while the content comes from the database. */
+     * Normally the cards are already in the page: the edge middleware
+     * (functions/_middleware.js) fills these sections before the HTML is
+     * sent, so search engines see real stories and readers never see the
+     * demo cards. This does the same in the browser -- same posts, same
+     * cards, from the shared definitions in ttt-posts.js (P.home) -- and is
+     * what fills them if the edge couldn't reach the database. Sections
+     * with too few posts hide themselves (P.home.PARTIAL, see ttt-posts.js
+     * and docs/11-auto-publishing.md). */
     (function () {
       var client = window.tttAuth && window.tttAuth.client;
       var P = window.tttPosts;
       if (!client || !P) return;
+      var H = P.home;
 
-      var BENTO_SLOTS = [
-        { cls: "c-peach k-opinionvideo" },
-        { cls: "c-pink k-featured", featured: true },
-        { cls: "c-mint k-artwork" },
-        { cls: "c-blue k-review" },
-        { cls: "c-yellow k-photography" },
-        { cls: "c-peach k-newsvideo" },
-        { cls: "c-lavender k-opinionart" }
-      ];
-      var RAIL_COLORS = ["c-peach", "c-blue", "c-mint", "c-yellow", "c-lavender"];
-      var GALLERY_SLOTS = [
-        { ar: "3/4", color: "var(--card-pink)",     label: "portrait" },
-        { ar: "1/1", color: "var(--card-blue)",     label: "square" },
-        { ar: "4/5", color: "var(--card-yellow)",   label: "4:5" },
-        { ar: "4/3", color: "var(--card-mint)",     label: "landscape" },
-        { ar: "1/1", color: "var(--card-lavender)", label: "square" },
-        { ar: "3/4", color: "var(--card-peach)",    label: "portrait" },
-        { ar: "4/3", color: "var(--card-blue)",     label: "landscape" },
-        { ar: "1/1", color: "var(--card-pink)",     label: "square" }
-      ];
-
-      /* The slot array above is in DOM order, which is NOT importance order:
-       * .k-featured is the big card (2 columns x 2 rows) but it sits at
-       * index 1, so filling the slots in sequence put the newest post in a
-       * small top-left card and the second-newest in the hero. This maps
-       * post rank -> slot index instead: newest to the featured slot, then
-       * the rest across the small cards in date order. DOM order is
-       * untouched, so the grid looks exactly the same on every screen. */
-      /* The demo cards written into this page are still the fallback until
-       * TTT has real posts to replace them -- see docs/11-auto-publishing.md
-       * section 9. Flip this to true and every section below renders however
-       * many real posts exist instead, hiding itself when it has too few to
-       * be worth showing. That flip is the point of no return, so it is a
-       * deliberate one-word change rather than something that happens by
-       * itself. */
-      var ALLOW_PARTIAL_SECTIONS = false;
-
-      var BENTO_BY_IMPORTANCE = [1, 0, 2, 3, 4, 5, 6];
-
-      /* Which post goes in which slot, at any number of posts.
-       *
-       * A full grid keeps the authored DOM order exactly, so the designed
-       * layout is untouched; only the post-to-slot mapping is by importance.
-       *
-       * A short grid picks slots in importance order instead of array order.
-       * Taking the first N slots off the front would hand the newest post
-       * whichever card happens to sit at index 0 -- a small one -- and give
-       * the big block to the second-newest. Both wrong: the newest post
-       * should always be the biggest thing on the page. */
-      function bentoPlan(posts, allowPartial) {
-        var n = Math.min(posts.length, BENTO_SLOTS.length);
-
-        if (n === BENTO_SLOTS.length) {
-          var ordered = [];
-          BENTO_BY_IMPORTANCE.forEach(function (slotIndex, rank) { ordered[slotIndex] = posts[rank]; });
-          return { posts: ordered, slots: BENTO_SLOTS, partial: false };
-        }
-
-        /* Not enough for the designed grid, and partial rendering is off.
-         * Hand back the FULL slot list so fillSection's all-or-nothing guard
-         * can still see it is short and decline, leaving the demo cards.
-         * Trimming the slots here is what defeated that guard once already:
-         * with both arrays the same length, "posts.length < slots.length" is
-         * never true and the section was replaced regardless of the switch. */
-        if (!allowPartial) return { posts: posts, slots: BENTO_SLOTS, partial: false };
-
-        var slots = [], rows = [];
-        for (var rank = 0; rank < n; rank++) {
-          slots.push(BENTO_SLOTS[BENTO_BY_IMPORTANCE[rank]]);   // featured first
-          rows.push(posts[rank]);
-        }
-        return { posts: rows, slots: slots, partial: true };
-      }
-
-      // Trending grid — newest published posts of any type.
-      P.fetchPosts(client, { limit: BENTO_SLOTS.length }).then(function (posts) {
-        var bento = document.querySelector("main.bento");
-        var plan  = bentoPlan(posts, ALLOW_PARTIAL_SECTIONS);
-        // Only pack when the grid is genuinely short; a full grid keeps the
-        // authored positions and renders exactly as designed.
-        if (ALLOW_PARTIAL_SECTIONS) bento.classList.toggle("is-partial", plan.partial);
-        P.fillSection(bento, plan.posts, plan.slots, P.bentoCard,
-                      { partial: ALLOW_PARTIAL_SECTIONS, min: 1 });
-      });
-
-      // Videos & Blogs rail.
-      P.fetchPosts(client, { type: "video", limit: RAIL_COLORS.length }).then(function (posts) {
-        P.fillSection(document.querySelector(".rail"), posts, RAIL_COLORS, function (p, color) {
-          return P.vcard(p, color);
-        }, { partial: ALLOW_PARTIAL_SECTIONS, min: 2 });   // a rail of one isn't a rail
-      });
-
-      // Latest Articles — first entry is the wide lead card.
-      P.fetchPosts(client, { type: "article", limit: 6 }).then(function (posts) {
-        P.fillSection(document.querySelector("section.articles"), posts, [0, 1, 2, 3, 4, 5], function (p, i) {
-          return P.acard(p, i === 0);
-        }, { partial: ALLOW_PARTIAL_SECTIONS, min: 1 });   // the wide lead card stands alone fine
+      Object.keys(H.build).forEach(function (key) {
+        P.fetchPosts(client, H.queries[key]).then(function (posts) {
+          P.applySection(document.querySelector(H.selectors[key]), H.build[key](posts));
+        });
       });
 
       // Newsletter — the subscribe box writes to `subscribers`.
       P.wireNewsletter(client, document.querySelector("form.nl-form"));
-
-      /* Art & Photography gallery — the wall shows the cover image of any
-       * post that has one, not just posts typed "artwork", and each picture
-       * links to the post it came from. Photos on an essay or a video are
-       * part of what TTT makes; keeping them out left the wall empty while
-       * real work sat on the site. Covers only, so one post appears once. */
-      P.fetchPosts(client, { withCover: true, limit: GALLERY_SLOTS.length }).then(function (posts) {
-        P.fillSection(document.querySelector("section.gallery"), posts, GALLERY_SLOTS, P.gitem,
-                      { partial: ALLOW_PARTIAL_SECTIONS, min: 3 });   // a wall needs a wall
-      });
     })();
   </script>
 
