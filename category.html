@@ -251,12 +251,20 @@
      * ?q= search term: a results page isn't worth indexing on its own, and
      * without this every search anyone happened to link to would look like
      * a separate near-duplicate of the archive. */
+    /* Extensionless: Pages 308-redirects /category.html to /category, so a
+     * canonical at the .html address sent search engines round in a circle.
+     * The edge (functions/_middleware.js) usually writes this tag already;
+     * reuse it rather than add a second, conflicting one. */
     (function () {
       var cat  = (new URLSearchParams(window.location.search).get("cat") || "").toLowerCase();
-      var link = document.createElement("link");
-      link.rel  = "canonical";
-      link.href = "https://tadeleteentalk.pages.dev/category.html" + (cat ? "?cat=" + encodeURIComponent(cat) : "");
-      document.head.appendChild(link);
+      var link = document.head.querySelector('link[rel="canonical"]');
+      if (!link) {
+        link = document.createElement("link");
+        link.rel = "canonical";
+        document.head.appendChild(link);
+      }
+      var known = cat && window.CATS && window.CATS[cat];
+      link.href = "https://tadeleteentalk.pages.dev/category" + (known ? "?cat=" + encodeURIComponent(cat) : "");
     })();
 
     (function () {

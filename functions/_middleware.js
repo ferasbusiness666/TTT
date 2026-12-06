@@ -18,6 +18,9 @@
      - /                     the four card sections, drawn by the same
                              functions the browser uses (assets/ttt-posts.js,
                              P.home), so the two can't drift apart.
+     - /category?cat=        the archive: heading, real story count, the
+                             first page of real cards (P.archiveCard), and a
+                             canonical at the extensionless address.
    The browser scripts still run afterwards and produce the same result;
    if the edge couldn't reach the database they are what fills the page,
    exactly as before.
@@ -41,6 +44,17 @@ import { sanitizeHtml } from "./_lib/sanitize.js";
 const SITE = "https://tadeleteentalk.pages.dev";
 const ARTICLE_PATHS = ["/article", "/article.html"];
 const HOME_PATHS = ["/", "/index.html"];
+const CATEGORY_PATHS = ["/category", "/category.html"];
+const ARCHIVE_PAGE = 24;          // the same page size as category.html's LOAD MORE
+
+/* Mirrors CATS in category.html (heading text per archive). */
+const CATEGORY_PAGES = {
+  trending:  { type: null,       kicker: "★ TRENDING NOW",     title: "TRENDING NOW",      lede: "What the whole platform is reading, watching and arguing about this week." },
+  articles:  { type: "article",  kicker: "★ THE ARCHIVE",      title: "ARTICLES",          lede: "Every story, essay and review — straight from the desks of teen writers who actually live it." },
+  videos:    { type: "video",    kicker: "▶ WATCH & READ",     title: "VIDEOS & BLOGS",    lede: "Short films, vlogs and long-reads from the TTT newsroom." },
+  artwork:   { type: "artwork",  kicker: "◆ THE GALLERY WALL", title: "ART & PHOTOGRAPHY", lede: "Photography, illustration and mixed-media from the TTT visual desk." },
+  magazines: { type: "magazine", kicker: "◎ THE STANDS",       title: "MAGAZINES",         lede: "Read every print issue of Tadele Teen Talks, cover to cover." }
+};
 const LOOKUP_TIMEOUT_MS = 1500;   // a slow database is not worth a slow page
 
 const ARTICLE_COLUMNS =
@@ -61,7 +75,10 @@ export async function onRequest(context) {
   // Fast path out for everything that isn't a page we fill in.
   const isHome = HOME_PATHS.indexOf(url.pathname) !== -1;
   const isArticle = ARTICLE_PATHS.indexOf(url.pathname) !== -1;
-  if (!isHome && !isArticle) return next();
+  // Search results (?q=) stay with the browser: they're never linked, and
+  // the page's own canonical points search engines at the plain archive.
+  const isCategory = CATEGORY_PATHS.indexOf(url.pathname) !== -1 && !url.searchParams.get("q");
+  if (!isHome && !isArticle && !isCategory) return next();
   const slug = isArticle ? url.searchParams.get("post") : null;
   if (isArticle && !slug) return next();
 
@@ -72,9 +89,9 @@ export async function onRequest(context) {
     if (response.status !== 200 || !type.includes("text/html")) return response;
     if (!env || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return response;
 
-    return isHome
-      ? await renderHome(env, response)
-      : await renderArticle(env, slug, response);
+    if (isHome) return await renderHome(env, response);
+    if (isCategory) return await renderCategory(env, url, response);
+    return await renderArticle(env, slug, response);
   } catch (e) {
     // Never let a rendering problem cost someone the page.
     return response;
@@ -115,6 +132,48 @@ async function renderHome(env, response) {
   });
 
   return changed ? rewriter.transform(response) : response;
+}
+
+/* ---- category archive ---------------------------------------------- */
+
+async function renderCategory(env, url, response) {
+  const raw = (url.searchParams.get("cat") || "").toLowerCase();
+  const key = CATEGORY_PAGES[raw] ? raw : "trending";
+  const page = CATEGORY_PAGES[key];
+
+  const found = await query(env, cardParams({ type: page.type, limit: ARCHIVE_PAGE }), { count: true });
+  if (!found.ok) return response;               // couldn't ask: leave the page alone
+
+  const rows = found.rows;
+  const total = typeof found.total === "number" ? found.total : rows.length;
+  const canonical = SITE + "/category" + (raw && CATEGORY_PAGES[raw] ? "?cat=" + encodeURIComponent(raw) : "");
+
+  return new HTMLRewriter()
+    .on("title", { element(el) { el.setInnerContent("Tadele Teen Talks — " + page.title); } })
+    .on("head", {
+      element(el) {
+        el.append('<link rel="canonical" href="' + escapeAttr(canonical) + '" />', { html: true });
+      }
+    })
+    .on("#kicker",     { element(el) { el.setInnerContent(page.kicker); } })
+    .on("#cat-title",  { element(el) { el.setInnerContent(page.title); } })
+    .on("#cat-lede",   { element(el) { el.setInnerContent(page.lede); } })
+    .on("#crumb-cat",  { element(el) { el.setInnerContent(page.title); } })
+    .on("#count", {
+      element(el) {
+        el.setInnerContent('<span class="star">★</span> ' + total + (total === 1 ? " STORY" : " STORIES"), { html: true });
+      }
+    })
+    .on("#grid", { element(el) { el.setInnerContent(rows.map(P.archiveCard).join(""), { html: true }); } })
+    .on("#empty", {
+      element(el) {
+        if (rows.length) el.setAttribute("style", "display:none;");
+        else el.removeAttribute("style");
+      }
+    })
+    // Nothing more to load: drop the button rather than offer an empty page.
+    .on(".archive-more", { element(el) { if (rows.length >= total) el.remove(); } })
+    .transform(response);
 }
 
 /* ---- article ------------------------------------------------------- */
@@ -259,23 +318,26 @@ function cardParams(opts) {
 
 /* Published rows only, through the public key and the same RLS the
  * browser has -- this runs at the edge, but it is not privileged.
- * Resolves { ok, rows }; never throws. */
-async function query(env, params) {
+ * Resolves { ok, rows, total }; never throws. With opts.count the total
+ * number of matching rows comes back too (from Content-Range). */
+async function query(env, params, opts) {
   const endpoint = env.SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/posts?" + params;
   const controller = new AbortController();
   const timer = setTimeout(function () { controller.abort(); }, LOOKUP_TIMEOUT_MS);
+  const headers = {
+    apikey: env.SUPABASE_ANON_KEY,
+    Authorization: "Bearer " + env.SUPABASE_ANON_KEY,
+    Accept: "application/json"
+  };
+  if (opts && opts.count) headers.Prefer = "count=exact";
   try {
-    const res = await fetch(endpoint, {
-      headers: {
-        apikey: env.SUPABASE_ANON_KEY,
-        Authorization: "Bearer " + env.SUPABASE_ANON_KEY,
-        Accept: "application/json"
-      },
-      signal: controller.signal
-    });
+    const res = await fetch(endpoint, { headers: headers, signal: controller.signal });
     if (!res.ok) return { ok: false, rows: [] };
     const rows = await res.json();
-    return Array.isArray(rows) ? { ok: true, rows: rows } : { ok: false, rows: [] };
+    if (!Array.isArray(rows)) return { ok: false, rows: [] };
+    // "0-23/57" or "*/0" -> 57 / 0
+    const range = /\/(\d+)\s*$/.exec(res.headers.get("content-range") || "");
+    return { ok: true, rows: rows, total: range ? parseInt(range[1], 10) : undefined };
   } catch (e) {
     return { ok: false, rows: [] };
   } finally {

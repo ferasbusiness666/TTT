@@ -311,3 +311,10 @@ Google listed the site as "Cloudflare" with a generic globe icon. On a shared `p
 - a real browser with and without JavaScript.
 
 **Backup first:** all 19 posts were exported (JSON + CSV) and sent to Fero before deploying. This change only reads from the database.
+
+## Category pages rendered at the edge too (2026-12-06)
+The sitemap was still "Couldn't fetch" three days after the fix. Rechecking what Google downloads turned up one more source of fake content: the four archive pages (`/category?cat=articles|videos|artwork|magazines`, all in the sitemap) still served the twelve demo cards in their HTML, linking to demo posts that now 404.
+- **`functions/_middleware.js` now fills `/category` before it is sent:** the heading, the real story count, the first page of real cards (24, the same as LOAD MORE, drawn by `P.archiveCard`), and the "no stories here yet" state for an empty category. The LOAD MORE button is dropped when there is nothing more.
+- **Search results (`?q=`) are left to the browser.** They're never linked, and their canonical points at the plain archive.
+- **Fixed a canonical that sent Google in a circle.** `category.html` declared its canonical as `category.html?cat=…`, which Pages 308-redirects to `/category?cat=…` (the address in the sitemap). The edge now writes the extensionless canonical, and the page's script reuses that tag instead of adding a second one.
+- **Tested on a local Cloudflare server against a fake database:** every category, an unknown one, an empty one, more than one page of posts, and search left alone. Also in a browser with and without JavaScript (one canonical, no errors), plus a regression check of the homepage, articles and 404s.
