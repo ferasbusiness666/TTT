@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A plain-file copy of /sitemap.xml, as of 2026-12-06 (7 fixed pages + 19 posts).
+  /sitemap.xml is built by functions/sitemap.xml.js on every request and stays
+  current by itself; Search Console reported it "Couldn't fetch" for days while
+  every test fetch succeeded. Other pages.dev sites whose sitemap is a static
+  file were read fine, so this copy is submitted separately to tell the two
+  apart. It does NOT update itself; regenerate it from /sitemap.xml when
+  posts are added, or delete it once /sitemap.xml shows Success.
+-->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://tadeleteentalk.pages.dev/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/category?cat=articles</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/category?cat=videos</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/category?cat=artwork</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/category?cat=magazines</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/terms</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/privacy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=joy-luck-club-1qq4</loc><lastmod>2026-11-11T22:03:51.051Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=superman-an-american-immigrant-story-zzlz</loc><lastmod>2026-11-11T22:02:29.255Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=what-she-does-to-me-y82w</loc><lastmod>2026-11-11T22:01:06.920Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=the-plague-known-as-religion-um09</loc><lastmod>2026-11-12T13:07:21.892Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=why-i-try-to-be-a-better-person-su8r</loc><lastmod>2026-11-11T21:56:55.706Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=the-danger-of-a-single-story-by-p9fy</loc><lastmod>2026-11-11T21:54:08.782Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=who-can-we-trust-anymore-the-truth-about-political-news-and-how-it-shapes-us-a-s-nh5x</loc><lastmod>2026-11-11T21:54:55.745Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=ancient-china-women-in-hierarchy-i668</loc><lastmod>2026-11-11T21:48:37.952Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=more-than-just-pink-gph0</loc><lastmod>2026-11-11T21:47:29.652Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=humans-we-feel-eqqd</loc><lastmod>2026-11-11T21:45:57.972Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=deport-them-all-the-new-american-motto-vu2f</loc><lastmod>2026-11-11T22:36:08.642Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=a-new-scam-targets-people-of-all-ages-tmg0</loc><lastmod>2026-11-11T21:29:01.531Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=return-of-effortless-why-fashion-wants-to-look-unbothered-squv</loc><lastmod>2026-11-11T21:30:29.760Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=through-the-look-inside-out-victoria-r-luanna-victoria-rosales-wong-rj2m</loc><lastmod>2026-11-11T22:35:53.113Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=palestine-is-not-a-headline-it-is-humanity-qnqf</loc><lastmod>2026-11-11T21:32:08.661Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=a-song-written-based-on-the-covey-songs-from-the-book-the-ballad-of-songbirds-an-pyyn</loc><lastmod>2026-11-11T21:37:17.912Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=the-minor-gods-deserve-thrones-and-forgiveness-from-the-rest-of-the-gods-pc9z</loc><lastmod>2026-11-11T21:42:18.503Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=technology-and-ai-how-they-impede-learning-oa4f</loc><lastmod>2026-11-11T21:40:53.718Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://tadeleteentalk.pages.dev/article?post=humans-we-feel-ftmw</loc><lastmod>2026-11-11T19:55:04.285Z</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+</urlset>
