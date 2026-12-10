@@ -150,14 +150,18 @@ Fero first added `tadeleteentalk.pages.dev` as a **Domain** property. That asks 
 3. Choose the **HTML tag** method and send Claude the `<meta name="google-site-verification" …>` line. It goes in the `<head>` of `index.html` only, since Google checks the homepage. It's a public token, not a secret.
 4. Once it's live, press Verify, then Sitemaps → submit `sitemap.xml`.
 
-**Sitemap status (2026-12-10): unresolved, and not caused by this site.**
-- Both `/sitemap.xml` (Pages Function, submitted Dec 3) and `/sitemap-static.xml` (plain static file, submitted Dec 6) show "Couldn't fetch" with an empty "Last read".
-- The static copy failing the same way rules out the Function. Every test fetch, with every Googlebot variant, returns 200 XML, and the URL Inspection live test succeeds.
-- Many recent Cloudflare Community threads report the same on `pages.dev`.
-- Fero asked on the Google Search Central Help Community: https://support.google.com/webmasters/thread/480875762. Replies can't be read by fetch (the page is JS-rendered), so Fero pastes them in.
-- Discovery doesn't depend on the sitemap: the homepage links to `/category?cat=articles`, which lists every post in its HTML.
-- The remaining lever is a custom domain.
-- Once one sitemap works, keep it and delete the other. `sitemap-static.xml` does not update itself.
+**Sitemap status (2026-12-10): answered — nothing is broken.**
+Both `/sitemap.xml` and the test copy `/sitemap-static.xml` show "Couldn't fetch" with an empty "Last read", while every fetch test and the URL Inspection live test succeed. Fero asked on the Google Search Central Help Community (https://support.google.com/webmasters/thread/480875762). **barryhunter, a Diamond Product Expert,** explained:
+- "Couldn't fetch" is misleading. No fetch has failed; Google simply hasn't looked at the sitemaps yet. A real failure shows a specific error.
+- Google never guarantees it will read every sitemap.
+- Sitemaps matter less than they seem. He pointed to Google's pinned thread on this (https://support.google.com/webmasters/thread/184533703) and a Search Off the Record podcast episode.
+
+So the earlier "pages.dev is blocking Google" theory was wrong. The Cloudflare Community reports were most likely the same unprocessed state. Discovery doesn't depend on the sitemap anyway: the homepage links to `/category?cat=articles`, which lists every post in its HTML.
+
+**Next:**
+- Fero removes `/sitemap-static.xml` from Search Console (a one-off test file that does not update itself), then the file is deleted from the repo.
+- `/sitemap.xml` stays submitted and is left alone.
+- Requesting indexing for a few posts a day remains the useful lever.
 
 **Status (2026-11-26):** the tag is in `index.html`'s `<head>` (token `bynCXLHVJT1vzwXXwL0KMhEa7-K86kBCw20GVXb7O7U`). **Do not remove it** — Google re-checks periodically and the property un-verifies if it disappears. Next: Fero presses Verify, then submits `sitemap.xml`.
 
